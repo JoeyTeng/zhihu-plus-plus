@@ -124,6 +124,7 @@ class ArticleViewModelExportTest {
         Dispatchers.setMain(Dispatchers.Unconfined)
         val requested = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
+        var fetchCount = 0
         val client = HttpClient(MockEngine { respond("{}") })
         try {
             val route = Article(type = ArticleType.Article, id = 123, title = "列表标题", authorName = "列表作者", excerpt = "列表摘要")
@@ -139,6 +140,8 @@ class ArticleViewModelExportTest {
                 override suspend fun handleFetchFailure(tag: String?, error: Exception) = Unit
 
                 override suspend fun fetchJson(url: String, include: String): JsonObject {
+                    fetchCount += 1
+                    if (fetchCount > 1) return JsonObject(emptyMap())
                     requested.complete(Unit)
                     release.await()
                     return Json
@@ -161,6 +164,7 @@ class ArticleViewModelExportTest {
             assertEquals("", model.content)
             assertEquals(true, model.isLoading)
             assertEquals(previewHtml, model.previewContent)
+            assertEquals(null, model.structuredJsonExport())
             release.complete(Unit)
             withTimeout(5_000) { while (model.isLoading) delay(10) }
             assertEquals("详情标题", model.title)
@@ -183,6 +187,12 @@ class ArticleViewModelExportTest {
             assertEquals("2024-03-09T16:10:00Z", json.getValue("updated_at").jsonPrimitive.content)
             assertEquals("<p>完整正文</p>", json.getValue("body_html").jsonPrimitive.content)
             assertEquals(emptySet(), json.getValue("images").jsonObject.keys)
+
+            model.loadArticle(environment)
+            assertEquals(null, model.structuredJsonExport())
+            withTimeout(5_000) { while (model.isLoading) delay(10) }
+            assertEquals(true, model.content.contains("荒原"))
+            assertEquals(null, model.structuredJsonExport())
         } finally {
             release.complete(Unit)
             client.close()

@@ -256,20 +256,24 @@ fun MacosZhihuMain(windowChrome: MacosWindowChromeHost? = null) {
                 ArticleScreen(
                     article = article,
                     viewModel = articleViewModel,
-                    onExportJson = {
-                        val json = articleViewModel.structuredJsonExport()
-                        if (json == null) {
-                            userMessages.showShortMessage("没有可导出的完整内容，无法导出 JSON")
-                        } else {
-                            runCatching {
-                                saveNativeJsonWithSavePanel(
-                                    fileName = "zhihu-${article.type}-${article.id}.json",
-                                    json = json,
-                                )
-                            }.onSuccess { filePath ->
-                                filePath?.let { userMessages.showLongMessage("JSON 已保存到 $it") }
-                            }.onFailure { error ->
-                                userMessages.showShortMessage("JSON 导出失败: ${error.message ?: "未知错误"}")
+                    onExportJson = if (windowChrome == null) {
+                        null
+                    } else {
+                        {
+                            val json = articleViewModel.structuredJsonExport()
+                            if (json == null) {
+                                userMessages.showShortMessage("没有可导出的完整内容，无法导出 JSON")
+                            } else {
+                                runCatching {
+                                    saveNativeJsonWithSavePanel(
+                                        fileName = "zhihu-${article.type}-${article.id}.json",
+                                        json = json,
+                                    )
+                                }.onSuccess { filePath ->
+                                    filePath?.let { userMessages.showLongMessage("JSON 已保存到 $it") }
+                                }.onFailure { error ->
+                                    userMessages.showShortMessage("JSON 导出失败: ${error.message ?: "未知错误"}")
+                                }
                             }
                         }
                     },

@@ -260,6 +260,7 @@ class ArticleViewModel(
     @OptIn(ExperimentalStdlibApi::class)
     fun loadArticle(environment: ArticleLoadEnvironment) {
         if (httpClient == null) return
+        exportSourceContent = null
         isLoading = true
         viewModelScope.launch {
             withContext(Dispatchers.Default) {
@@ -1140,6 +1141,7 @@ class ArticleViewModel(
     }
 
     fun structuredJsonExport(): String? {
+        if (isLoading) return null
         val sourceContent = exportSourceContent ?: return null
         val sourceMatchesArticle = when (sourceContent) {
             is DataHolder.Answer ->
