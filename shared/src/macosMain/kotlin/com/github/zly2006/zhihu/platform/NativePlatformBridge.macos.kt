@@ -22,18 +22,25 @@ import androidx.compose.runtime.remember
 import com.github.zly2006.zhihu.data.macosAppDataDirectoryPath
 import com.github.zly2006.zhihu.data.macosBackgroundUiDebugDataDirectoryPath
 import com.github.zly2006.zhihu.ui.subscreens.MACOS_QUIT_ON_WINDOW_CLOSE_PREFERENCE_KEY
+import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.channels.Channel
 import kotlinx.io.RawSource
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import platform.AppKit.NSModalResponseOK
 import platform.AppKit.NSOpenPanel
+import platform.AppKit.NSSavePanel
 import platform.AppKit.NSPasteboard
 import platform.AppKit.NSPasteboardTypeString
 import platform.AppKit.NSWorkspace
+import platform.Foundation.NSData
 import platform.Foundation.NSHomeDirectory
 import platform.Foundation.NSURL
+import platform.Foundation.dataWithBytes
+import platform.Foundation.writeToURL
 
 internal actual val nativeIsDesktop: Boolean = true
 
@@ -70,6 +77,27 @@ internal actual fun copyNativePlainText(text: String) {
         clearContents()
         setString(text, forType = NSPasteboardTypeString)
     }
+}
+
+@OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
+internal fun saveNativeJsonWithSavePanel(
+    fileName: String,
+    json: String,
+): String? {
+    val panel = NSSavePanel.savePanel()
+    panel.title = "导出为 JSON"
+    panel.nameFieldStringValue = fileName
+    if (panel.runModal() != NSModalResponseOK) return null
+
+    val fileUrl = panel.URL ?: error("未选择 JSON 保存路径")
+    val filePath = fileUrl.path ?: error("未选择 JSON 保存路径")
+    val bytes = json.encodeToByteArray()
+    val written = bytes.usePinned { pinned ->
+        NSData.dataWithBytes(pinned.addressOf(0), bytes.size.toULong())
+            .writeToURL(fileUrl, atomically = true)
+    }
+    check(written) { "无法写入 $filePath" }
+    return filePath
 }
 
 internal actual fun nativeAccountFilePath(): String =

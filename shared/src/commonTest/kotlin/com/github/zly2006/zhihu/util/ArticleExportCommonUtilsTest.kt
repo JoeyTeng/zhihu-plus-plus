@@ -18,10 +18,17 @@
 package com.github.zly2006.zhihu.util
 
 import com.github.zly2006.zhihu.data.DataHolder
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.content
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 class ArticleExportCommonUtilsTest {
     @Test
@@ -92,6 +99,88 @@ class ArticleExportCommonUtilsTest {
     }
 
     @Test
+    fun structuredArticleJsonUsesLoadedAnswerFieldsAndCanonicalUrl() {
+        val json = Json.parseToJsonElement(
+            checkNotNull(
+                buildStructuredArticleExportJson(
+                    content = sampleAnswerContent(),
+                    title = "已加载标题 \"quoted\"",
+                    authorName = "已加载作者",
+                    createdAtEpochSeconds = 1_710_000_000L,
+                    updatedAtEpochSeconds = 1_710_000_600L,
+                    bodyHtml = "<p>原始正文 \"quoted\"</p>",
+                ),
+            ),
+        ).jsonObject
+
+        assertEquals(
+            setOf("version", "source_url", "title", "author", "published_at", "updated_at", "body_html", "images"),
+            json.keys,
+        )
+        assertEquals(1, json.getValue("version").jsonPrimitive.int)
+        assertEquals("https://www.zhihu.com/question/2001/answer/2002", json.getValue("source_url").jsonPrimitive.content)
+        assertEquals("已加载标题 \"quoted\"", json.getValue("title").jsonPrimitive.content)
+        assertEquals("已加载作者", json.getValue("author").jsonPrimitive.content)
+        assertEquals("2024-03-09T16:00:00Z", json.getValue("published_at").jsonPrimitive.content)
+        assertEquals("2024-03-09T16:10:00Z", json.getValue("updated_at").jsonPrimitive.content)
+        assertEquals("<p>原始正文 \"quoted\"</p>", json.getValue("body_html").jsonPrimitive.content)
+        assertTrue(json.getValue("images").jsonObject.isEmpty())
+    }
+
+    @Test
+    fun structuredArticleJsonSupportsArticleUrlAndExplicitNullMetadata() {
+        val article = sampleArticleContent().copy(
+            author = sampleAuthor(name = ""),
+            created = 0L,
+            updated = 0L,
+        )
+        val json = Json.parseToJsonElement(
+            checkNotNull(
+                buildStructuredArticleExportJson(
+                    content = article,
+                    title = "",
+                    authorName = "",
+                    createdAtEpochSeconds = 0L,
+                    updatedAtEpochSeconds = 0L,
+                    bodyHtml = "<p>正文</p>",
+                ),
+            ),
+        ).jsonObject
+
+        assertEquals("https://zhuanlan.zhihu.com/p/1001", json.getValue("source_url").jsonPrimitive.content)
+        assertEquals(JsonNull, json.getValue("author"))
+        assertEquals(JsonNull, json.getValue("published_at"))
+        assertEquals(JsonNull, json.getValue("updated_at"))
+    }
+
+    @Test
+    fun structuredArticleJsonRejectsBlankBodyAndEffectiveTitle() {
+        val article = sampleArticleContent()
+        assertEquals(
+            null,
+            buildStructuredArticleExportJson(
+                content = article,
+                title = "",
+                authorName = "作者",
+                createdAtEpochSeconds = 1_710_000_000L,
+                updatedAtEpochSeconds = 1_710_000_600L,
+                bodyHtml = "",
+            ),
+        )
+        assertEquals(
+            null,
+            buildStructuredArticleExportJson(
+                content = article.copy(title = ""),
+                title = "",
+                authorName = "作者",
+                createdAtEpochSeconds = 1_710_000_000L,
+                updatedAtEpochSeconds = 1_710_000_600L,
+                bodyHtml = "<p>正文</p>",
+            ),
+        )
+    }
+
+    @Test
     fun resolveArticleExportImageMimeTypeUsesHeaderNameAndBytes() {
         assertEquals(
             "image/webp",
@@ -156,19 +245,7 @@ class ArticleExportCommonUtilsTest {
 
     private fun sampleArticleContent(): DataHolder.Article = DataHolder.Article(
         id = 1001L,
-        author = DataHolder.Author(
-            avatarUrl = "",
-            gender = 0,
-            headline = "作者简介",
-            id = "export-author",
-            isAdvertiser = false,
-            isOrg = false,
-            name = "作者",
-            type = "people",
-            url = "https://www.zhihu.com/people/export-author",
-            urlToken = "export-author",
-            userType = "people",
-        ),
+        author = sampleAuthor(),
         canComment = DataHolder.CanComment(status = true, reason = ""),
         title = "导出公共路径",
         content = "<p>正文</p>",
@@ -178,5 +255,43 @@ class ArticleExportCommonUtilsTest {
         updated = 1_710_000_600L,
         url = "https://zhuanlan.zhihu.com/p/1001",
         voteupCount = 12,
+    )
+
+    private fun sampleAnswerContent(): DataHolder.Answer = DataHolder.Answer(
+        answerType = "normal",
+        author = sampleAuthor(),
+        canComment = DataHolder.CanComment(status = true, reason = ""),
+        content = "<p>原始回答正文</p>",
+        createdTime = 1_710_000_000L,
+        excerpt = "原始回答正文",
+        id = 2002L,
+        question = DataHolder.AnswerModelQuestion(
+            created = 1_600_000_000L,
+            id = 2001L,
+            questionType = "normal",
+            title = "回答问题",
+            type = "question",
+            updatedTime = 1_600_000_600L,
+            url = "https://www.zhihu.com/question/2001",
+        ),
+        thanksCount = 0,
+        type = "answer",
+        updatedTime = 1_710_000_600L,
+        url = "https://www.zhihu.com/question/2001/answer/2002",
+        voteupCount = 0,
+    )
+
+    private fun sampleAuthor(name: String = "作者"): DataHolder.Author = DataHolder.Author(
+        avatarUrl = "",
+        gender = 0,
+        headline = "作者简介",
+        id = "export-author",
+        isAdvertiser = false,
+        isOrg = false,
+        name = name,
+        type = "people",
+        url = "https://www.zhihu.com/people/export-author",
+        urlToken = "export-author",
+        userType = "people",
     )
 }

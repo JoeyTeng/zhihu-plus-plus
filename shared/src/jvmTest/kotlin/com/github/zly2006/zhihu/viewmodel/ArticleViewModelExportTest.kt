@@ -41,7 +41,9 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.content
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -113,6 +115,7 @@ class ArticleViewModelExportTest {
         assertEquals("", model.authorName)
         assertEquals("", model.authorBio)
         assertEquals("", model.previewExcerpt)
+        assertEquals(null, model.structuredJsonExport())
     }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -167,6 +170,19 @@ class ArticleViewModelExportTest {
             assertEquals("", model.previewContent)
             assertEquals(42, model.voteUpCount)
             assertEquals(7, model.commentCount)
+
+            val json = Json.parseToJsonElement(checkNotNull(model.structuredJsonExport())).jsonObject
+            assertEquals(
+                setOf("version", "source_url", "title", "author", "published_at", "updated_at", "body_html", "images"),
+                json.keys,
+            )
+            assertEquals("https://zhuanlan.zhihu.com/p/123", json.getValue("source_url").jsonPrimitive.content)
+            assertEquals("详情标题", json.getValue("title").jsonPrimitive.content)
+            assertEquals("详情作者", json.getValue("author").jsonPrimitive.content)
+            assertEquals("2024-03-09T16:00:00Z", json.getValue("published_at").jsonPrimitive.content)
+            assertEquals("2024-03-09T16:10:00Z", json.getValue("updated_at").jsonPrimitive.content)
+            assertEquals("<p>完整正文</p>", json.getValue("body_html").jsonPrimitive.content)
+            assertEquals(emptySet(), json.getValue("images").jsonObject.keys)
         } finally {
             release.complete(Unit)
             client.close()

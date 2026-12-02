@@ -62,6 +62,7 @@ import com.github.zly2006.zhihu.platform.platformBottomBarItemLimit
 import com.github.zly2006.zhihu.platform.rememberExternalUrlOpener
 import com.github.zly2006.zhihu.platform.rememberSettingsStore
 import com.github.zly2006.zhihu.platform.rememberUserMessageSink
+import com.github.zly2006.zhihu.platform.saveNativeJsonWithSavePanel
 import com.github.zly2006.zhihu.theme.ThemeManager
 import com.github.zly2006.zhihu.ui.subscreens.BOTTOM_BAR_ITEMS_PREFERENCE_KEY
 import com.github.zly2006.zhihu.ui.subscreens.BOTTOM_BAR_ITEM_ORDER_PREFERENCE_KEY
@@ -252,7 +253,27 @@ fun MacosZhihuMain(windowChrome: MacosWindowChromeHost? = null) {
                 val articleViewModel: ArticleViewModel = viewModel(navEntry) {
                     ArticleViewModel(article, httpClient, userMessages)
                 }
-                ArticleScreen(article, articleViewModel)
+                ArticleScreen(
+                    article = article,
+                    viewModel = articleViewModel,
+                    onExportJson = {
+                        val json = articleViewModel.structuredJsonExport()
+                        if (json == null) {
+                            userMessages.showShortMessage("没有可导出的完整内容，无法导出 JSON")
+                        } else {
+                            runCatching {
+                                saveNativeJsonWithSavePanel(
+                                    fileName = "zhihu-${article.type}-${article.id}.json",
+                                    json = json,
+                                )
+                            }.onSuccess { filePath ->
+                                filePath?.let { userMessages.showLongMessage("JSON 已保存到 $it") }
+                            }.onFailure { error ->
+                                userMessages.showShortMessage("JSON 导出失败: ${error.message ?: "未知错误"}")
+                            }
+                        }
+                    },
+                )
             },
         )
     }

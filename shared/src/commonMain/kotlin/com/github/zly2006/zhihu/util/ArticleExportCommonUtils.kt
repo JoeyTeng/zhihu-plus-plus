@@ -33,6 +33,9 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.time.Clock
@@ -68,6 +71,23 @@ data class ArticleExportComment(
     val createdTimeText: String,
     val imageSrc: String = "",
 )
+
+@Serializable
+private data class StructuredArticleExport(
+    val version: Int,
+    @SerialName("source_url") val sourceUrl: String,
+    val title: String,
+    val author: String?,
+    @SerialName("published_at") val publishedAt: String?,
+    @SerialName("updated_at") val updatedAt: String?,
+    @SerialName("body_html") val bodyHtml: String,
+    val images: Map<String, String>,
+)
+
+private val structuredArticleExportJson = Json {
+    prettyPrint = true
+    explicitNulls = true
+}
 
 fun prepareArticleExportComment(
     authorName: String,
@@ -186,6 +206,50 @@ fun buildArticleExportData(
     )
 
     else -> throw IllegalArgumentException("Unsupported export content type: ${content::class.simpleName}")
+}
+
+@OptIn(ExperimentalTime::class)
+internal fun buildStructuredArticleExportJson(
+    content: DataHolder.Content,
+    title: String,
+    authorName: String,
+    createdAtEpochSeconds: Long,
+    updatedAtEpochSeconds: Long,
+    bodyHtml: String,
+): String? {
+    val (fallbackTitle, fallbackAuthorName, sourceUrl) = when (content) {
+        is DataHolder.Answer -> {
+            if (content.question.id <= 0L || content.id <= 0L) return null
+            Triple(
+                content.question.title,
+                content.author.name,
+                "https://www.zhihu.com/question/${content.question.id}/answer/${content.id}",
+            )
+        }
+
+        is DataHolder.Article -> {
+            if (content.id <= 0L) return null
+            Triple(content.title, content.author.name, "https://zhuanlan.zhihu.com/p/${content.id}")
+        }
+
+        else -> return null
+    }
+    val effectiveTitle = title.ifBlank { fallbackTitle }
+    if (effectiveTitle.isBlank() || bodyHtml.isBlank()) return null
+
+    return structuredArticleExportJson.encodeToString(
+        StructuredArticleExport.serializer(),
+        StructuredArticleExport(
+            version = 1,
+            sourceUrl = sourceUrl,
+            title = effectiveTitle,
+            author = authorName.ifBlank { fallbackAuthorName }.takeIf(String::isNotBlank),
+            publishedAt = createdAtEpochSeconds.takeIf { it > 0L }?.let { Instant.fromEpochSeconds(it).toString() },
+            updatedAt = updatedAtEpochSeconds.takeIf { it > 0L }?.let { Instant.fromEpochSeconds(it).toString() },
+            bodyHtml = bodyHtml,
+            images = emptyMap(),
+        ),
+    )
 }
 
 fun buildArticleExportHtml(

@@ -60,6 +60,7 @@ import com.github.zly2006.zhihu.util.ZhihuFetchSignature
 import com.github.zly2006.zhihu.util.applySegmentInfosToHtml
 import com.github.zly2006.zhihu.util.buildArticleExportCommentsHtml
 import com.github.zly2006.zhihu.util.buildArticleExportFileName
+import com.github.zly2006.zhihu.util.buildStructuredArticleExportJson
 import com.github.zly2006.zhihu.util.buildZhidaSummaryRequest
 import com.github.zly2006.zhihu.util.decodeZhidaAnswerData
 import com.github.zly2006.zhihu.util.decodeZhidaStreamErrorMessage
@@ -1136,6 +1137,29 @@ class ArticleViewModel(
         environment.setPlainTextClipboard("Zhihu Article", markdown)
 
         userMessages.showShortMessage("文章已复制到剪贴板")
+    }
+
+    fun structuredJsonExport(): String? {
+        val sourceContent = exportSourceContent ?: return null
+        val sourceMatchesArticle = when (sourceContent) {
+            is DataHolder.Answer ->
+                article.type == ArticleType.Answer &&
+                    article.id == sourceContent.id &&
+                    questionId == sourceContent.question.id
+
+            is DataHolder.Article -> article.type == ArticleType.Article && article.id == sourceContent.id
+            else -> false
+        }
+        if (!sourceMatchesArticle) return null
+
+        return buildStructuredArticleExportJson(
+            content = sourceContent,
+            title = title,
+            authorName = authorName,
+            createdAtEpochSeconds = createdAt,
+            updatedAtEpochSeconds = updatedAt,
+            bodyHtml = content,
+        )
     }
 }
 

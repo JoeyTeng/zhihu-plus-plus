@@ -56,6 +56,7 @@ import androidx.compose.material.icons.automirrored.filled.Comment
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.GetApp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.ButtonDefaults
@@ -202,6 +203,7 @@ private val ScrollThresholdDp = SCROLL_THRESHOLD.dp
 fun ArticleScreen(
     article: Article,
     viewModel: ArticleViewModel,
+    onExportJson: (() -> Unit)? = null,
 ) {
     val navigator = LocalNavigator.current
     val readingPlayerOverlayPadding = LocalReadingPlayerOverlayPadding.current
@@ -491,6 +493,15 @@ fun ArticleScreen(
                                 }
                             },
                             actions = {
+                                if (onExportJson != null) {
+                                    AppIconButton(
+                                        onClick = onExportJson,
+                                        enabled = !viewModel.isLoading,
+                                        modifier = Modifier.testTag("article_export_json"),
+                                    ) {
+                                        Icon(Icons.Filled.GetApp, contentDescription = "导出为 JSON")
+                                    }
+                                }
                                 if (useDuo3ArticleActions) {
                                     AppIconButton(
                                         onClick = { showActionsMenu = true },
