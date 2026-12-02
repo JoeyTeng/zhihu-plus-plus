@@ -84,6 +84,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.utils.io.readLine
+import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -99,6 +100,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlin.time.Clock
+
+private class StructuredExportAttempt(val content: DataHolder.Content? = null)
 
 class ArticleViewModel(
     private val article: Article,
@@ -197,7 +200,7 @@ class ArticleViewModel(
     private var aigcReadSyncStarted = false
     private val openedAtEpochSeconds = Clock.System.now().epochSeconds
     private var aiSummaryJob: Job? = null
-    private var exportSourceContent: DataHolder.Content? = null
+    private val exportAttempt = atomic(StructuredExportAttempt())
 
     // scroll fix
     var rememberedScrollY by mutableIntStateOf(0)
@@ -260,7 +263,8 @@ class ArticleViewModel(
     @OptIn(ExperimentalStdlibApi::class)
     fun loadArticle(environment: ArticleLoadEnvironment) {
         if (httpClient == null) return
-        exportSourceContent = null
+        val requestAttempt = StructuredExportAttempt()
+        exportAttempt.value = requestAttempt
         isLoading = true
         viewModelScope.launch {
             withContext(Dispatchers.Default) {
@@ -269,7 +273,6 @@ class ArticleViewModel(
                         val sharedData = sharedArticleAnswerSwitchState
                         val answer = environment.fetchContentDetail(article) as? DataHolder.Answer
                         if (answer != null) {
-                            exportSourceContent = answer
                             title = answer.question.title
                             authorName = answer.author.name
                             authorId = answer.author.id
@@ -297,6 +300,7 @@ class ArticleViewModel(
                             endorsements = answer.endorsementItems
                             topics = emptyList()
                             previewContent = ""
+                            exportAttempt.compareAndSet(requestAttempt, StructuredExportAttempt(answer))
                             isLoading = false
 
                             environment.postHistoryDestination(
@@ -355,7 +359,6 @@ class ArticleViewModel(
                         val article = environment.fetchContentDetail(article) as? DataHolder.Article
                         if (article != null) {
                             endorsements = emptyList()
-                            exportSourceContent = article
                             title = article.title
                             content = applySegmentInfosToHtml(
                                 content = article.content,
@@ -379,6 +382,7 @@ class ArticleViewModel(
                             ipInfo = article.ipInfo
                             topics = article.topics.orEmpty()
                             previewContent = ""
+                            exportAttempt.compareAndSet(requestAttempt, StructuredExportAttempt(article))
                             isLoading = false
 
                             environment.postHistoryDestination(
@@ -1111,7 +1115,7 @@ class ArticleViewModel(
             }
     }
 
-    private fun requireExportSourceContent(): DataHolder.Content = exportSourceContent
+    private fun requireExportSourceContent(): DataHolder.Content = exportAttempt.value.content
         ?: throw IllegalStateException("内容未加载完成")
 
     fun convertToMarkdown(): String {
@@ -1142,26 +1146,19 @@ class ArticleViewModel(
 
     fun structuredJsonExport(): String? {
         if (isLoading) return null
-        val sourceContent = exportSourceContent ?: return null
+        val sourceContent = exportAttempt.value.content ?: return null
         val sourceMatchesArticle = when (sourceContent) {
             is DataHolder.Answer ->
                 article.type == ArticleType.Answer &&
                     article.id == sourceContent.id &&
-                    questionId == sourceContent.question.id
+                    (article.questionId == 0L || article.questionId == sourceContent.question.id)
 
             is DataHolder.Article -> article.type == ArticleType.Article && article.id == sourceContent.id
             else -> false
         }
         if (!sourceMatchesArticle) return null
 
-        return buildStructuredArticleExportJson(
-            content = sourceContent,
-            title = title,
-            authorName = authorName,
-            createdAtEpochSeconds = createdAt,
-            updatedAtEpochSeconds = updatedAt,
-            bodyHtml = content,
-        )
+        return buildStructuredArticleExportJson(content = sourceContent)
     }
 }
 

@@ -29,9 +29,11 @@ import com.github.zly2006.zhihu.data.prepareNavigation
 import com.github.zly2006.zhihu.data.toFeedDisplayItemNavDestinationJson
 import com.github.zly2006.zhihu.navigation.Article
 import com.github.zly2006.zhihu.navigation.ArticleType
+import com.github.zly2006.zhihu.navigation.NavDestination
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -123,7 +125,12 @@ class ArticleViewModelExportTest {
         Dispatchers.setMain(Dispatchers.Unconfined)
         val requested = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
-        var fetchCount = 0
+        val overlapARequested = CompletableDeferred<Unit>()
+        val overlapARelease = CompletableDeferred<Unit>()
+        val overlapALoaded = CompletableDeferred<Unit>()
+        val overlapBRequested = CompletableDeferred<Unit>()
+        val overlapBRelease = CompletableDeferred<Unit>()
+        val fetchCount = AtomicInteger()
         val client = HttpClient(MockEngine { respond("{}") })
         try {
             val route = Article(type = ArticleType.Article, id = 123, title = "列表标题", authorName = "列表作者", excerpt = "列表摘要")
@@ -138,15 +145,15 @@ class ArticleViewModelExportTest {
 
                 override suspend fun handleFetchFailure(tag: String?, error: Exception) = Unit
 
+                override suspend fun postHistoryDestination(destination: NavDestination) {
+                    if (destination is Article && destination.title == "并发 A 标题") overlapALoaded.complete(Unit)
+                }
+
                 override suspend fun fetchJson(url: String, include: String): JsonObject {
-                    fetchCount += 1
-                    if (fetchCount > 1) return JsonObject(emptyMap())
-                    requested.complete(Unit)
-                    release.await()
-                    return Json
+                    fun detailResponse(title: String, body: String) = Json
                         .parseToJsonElement(
                             """{
-                          "id":123,"type":"article","title":"详情标题","content":"<p>完整正文</p>","excerpt":"详情摘要",
+                          "id":123,"type":"article","title":"$title","content":"$body","excerpt":"详情摘要",
                           "created":1710000000,"updated":1710000600,"url":"","voteup_count":42,"comment_count":7,
                           "can_comment":{"status":true,"reason":""},
                           "author":{"id":"detail-author","url_token":"detail-token","name":"详情作者","headline":"详情简介",
@@ -154,6 +161,28 @@ class ArticleViewModelExportTest {
                           "type":"people","url":"","user_type":"people"}
                         }""",
                         ).jsonObject
+
+                    return when (fetchCount.incrementAndGet()) {
+                        1 -> {
+                            requested.complete(Unit)
+                            release.await()
+                            detailResponse("详情标题", "<p>完整正文</p>")
+                        }
+
+                        2 -> {
+                            overlapARequested.complete(Unit)
+                            overlapARelease.await()
+                            detailResponse("并发 A 标题", "<p>并发 A 正文</p>")
+                        }
+
+                        3 -> {
+                            overlapBRequested.complete(Unit)
+                            overlapBRelease.await()
+                            JsonObject(emptyMap())
+                        }
+
+                        else -> JsonObject(emptyMap())
+                    }
                 }
             }
             model.loadArticle(environment)
@@ -174,6 +203,9 @@ class ArticleViewModelExportTest {
             assertEquals(42, model.voteUpCount)
             assertEquals(7, model.commentCount)
 
+            model.title = "临时视图标题"
+            model.authorName = "临时视图作者"
+            model.content = "<p>临时视图正文</p>"
             val json = Json.parseToJsonElement(checkNotNull(model.structuredJsonExport())).jsonObject
             assertEquals(
                 setOf("version", "source_url", "title", "author", "published_at", "updated_at", "body_html", "images"),
@@ -188,12 +220,22 @@ class ArticleViewModelExportTest {
             assertEquals(emptySet(), json.getValue("images").jsonObject.keys)
 
             model.loadArticle(environment)
-            assertEquals(null, model.structuredJsonExport())
+            withTimeout(5_000) { overlapARequested.await() }
+            model.loadArticle(environment)
+            withTimeout(5_000) { overlapBRequested.await() }
+            overlapARelease.complete(Unit)
+            withTimeout(5_000) { overlapALoaded.await() }
             withTimeout(5_000) { while (model.isLoading) delay(10) }
+            assertEquals("并发 A 标题", model.title)
+            assertEquals(null, model.structuredJsonExport())
+            overlapBRelease.complete(Unit)
+            withTimeout(5_000) { while (!model.content.contains("荒原")) delay(10) }
             assertEquals(true, model.content.contains("荒原"))
             assertEquals(null, model.structuredJsonExport())
         } finally {
             release.complete(Unit)
+            overlapARelease.complete(Unit)
+            overlapBRelease.complete(Unit)
             client.close()
             Dispatchers.resetMain()
         }

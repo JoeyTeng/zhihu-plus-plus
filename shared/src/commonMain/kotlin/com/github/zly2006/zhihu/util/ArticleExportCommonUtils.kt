@@ -211,42 +211,35 @@ fun buildArticleExportData(
 @OptIn(ExperimentalTime::class)
 internal fun buildStructuredArticleExportJson(
     content: DataHolder.Content,
-    title: String,
-    authorName: String,
-    createdAtEpochSeconds: Long,
-    updatedAtEpochSeconds: Long,
-    bodyHtml: String,
 ): String? {
-    val (fallbackTitle, fallbackAuthorName, sourceUrl) = when (content) {
+    val sourceUrl = when (content) {
         is DataHolder.Answer -> {
             if (content.question.id <= 0L || content.id <= 0L) return null
-            Triple(
-                content.question.title,
-                content.author.name,
-                "https://www.zhihu.com/question/${content.question.id}/answer/${content.id}",
-            )
+            "https://www.zhihu.com/question/${content.question.id}/answer/${content.id}"
         }
 
         is DataHolder.Article -> {
             if (content.id <= 0L) return null
-            Triple(content.title, content.author.name, "https://zhuanlan.zhihu.com/p/${content.id}")
+            "https://zhuanlan.zhihu.com/p/${content.id}"
         }
 
         else -> return null
     }
-    val effectiveTitle = title.ifBlank { fallbackTitle }
-    if (effectiveTitle.isBlank() || bodyHtml.isBlank()) return null
+    val exportData = buildArticleExportData(content, includeAppAttribution = false)
+    if (exportData.title.isBlank() || exportData.content.isBlank()) return null
 
     return structuredArticleExportJson.encodeToString(
         StructuredArticleExport.serializer(),
         StructuredArticleExport(
             version = 1,
             sourceUrl = sourceUrl,
-            title = effectiveTitle,
-            author = authorName.ifBlank { fallbackAuthorName }.takeIf(String::isNotBlank),
-            publishedAt = createdAtEpochSeconds.takeIf { it > 0L }?.let { Instant.fromEpochSeconds(it).toString() },
-            updatedAt = updatedAtEpochSeconds.takeIf { it > 0L }?.let { Instant.fromEpochSeconds(it).toString() },
-            bodyHtml = bodyHtml,
+            title = exportData.title,
+            author = exportData.authorName.takeIf(String::isNotBlank),
+            publishedAt = exportData.footerData.createdEpochSeconds.takeIf { it > 0L }
+                ?.let { Instant.fromEpochSeconds(it).toString() },
+            updatedAt = exportData.footerData.updatedEpochSeconds.takeIf { it > 0L }
+                ?.let { Instant.fromEpochSeconds(it).toString() },
+            bodyHtml = exportData.content,
             images = emptyMap(),
         ),
     )

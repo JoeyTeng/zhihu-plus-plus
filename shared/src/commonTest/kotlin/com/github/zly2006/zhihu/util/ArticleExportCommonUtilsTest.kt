@@ -103,11 +103,6 @@ class ArticleExportCommonUtilsTest {
             checkNotNull(
                 buildStructuredArticleExportJson(
                     content = sampleAnswerContent(),
-                    title = "已加载标题 \"quoted\"",
-                    authorName = "已加载作者",
-                    createdAtEpochSeconds = 1_710_000_000L,
-                    updatedAtEpochSeconds = 1_710_000_600L,
-                    bodyHtml = "<p>原始正文 \"quoted\"</p>",
                 ),
             ),
         ).jsonObject
@@ -118,11 +113,11 @@ class ArticleExportCommonUtilsTest {
         )
         assertEquals(1, json.getValue("version").jsonPrimitive.int)
         assertEquals("https://www.zhihu.com/question/2001/answer/2002", json.getValue("source_url").jsonPrimitive.content)
-        assertEquals("已加载标题 \"quoted\"", json.getValue("title").jsonPrimitive.content)
-        assertEquals("已加载作者", json.getValue("author").jsonPrimitive.content)
+        assertEquals("回答问题", json.getValue("title").jsonPrimitive.content)
+        assertEquals("作者", json.getValue("author").jsonPrimitive.content)
         assertEquals("2024-03-09T16:00:00Z", json.getValue("published_at").jsonPrimitive.content)
         assertEquals("2024-03-09T16:10:00Z", json.getValue("updated_at").jsonPrimitive.content)
-        assertEquals("<p>原始正文 \"quoted\"</p>", json.getValue("body_html").jsonPrimitive.content)
+        assertEquals("<p>原始回答正文</p>", json.getValue("body_html").jsonPrimitive.content)
         assertTrue(json.getValue("images").jsonObject.isEmpty())
     }
 
@@ -137,16 +132,13 @@ class ArticleExportCommonUtilsTest {
             checkNotNull(
                 buildStructuredArticleExportJson(
                     content = article,
-                    title = "",
-                    authorName = "",
-                    createdAtEpochSeconds = 0L,
-                    updatedAtEpochSeconds = 0L,
-                    bodyHtml = "<p>正文</p>",
                 ),
             ),
         ).jsonObject
 
         assertEquals("https://zhuanlan.zhihu.com/p/1001", json.getValue("source_url").jsonPrimitive.content)
+        assertEquals("导出公共路径", json.getValue("title").jsonPrimitive.content)
+        assertEquals("<p>正文</p>", json.getValue("body_html").jsonPrimitive.content)
         assertEquals(JsonNull, json.getValue("author"))
         assertEquals(JsonNull, json.getValue("published_at"))
         assertEquals(JsonNull, json.getValue("updated_at"))
@@ -158,23 +150,13 @@ class ArticleExportCommonUtilsTest {
         assertEquals(
             null,
             buildStructuredArticleExportJson(
-                content = article,
-                title = "",
-                authorName = "作者",
-                createdAtEpochSeconds = 1_710_000_000L,
-                updatedAtEpochSeconds = 1_710_000_600L,
-                bodyHtml = "",
+                content = article.copy(content = ""),
             ),
         )
         assertEquals(
             null,
             buildStructuredArticleExportJson(
                 content = article.copy(title = ""),
-                title = "",
-                authorName = "作者",
-                createdAtEpochSeconds = 1_710_000_000L,
-                updatedAtEpochSeconds = 1_710_000_600L,
-                bodyHtml = "<p>正文</p>",
             ),
         )
     }
