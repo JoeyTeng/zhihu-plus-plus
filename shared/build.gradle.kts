@@ -181,6 +181,7 @@ kotlin {
 
         commonMain.dependencies {
             api(project(":shared-local-db"))
+            implementation(project(":zhihu-core"))
             implementation(compose.runtime)
             implementation(compose.foundation)
             implementation(compose.material3)

@@ -1,0 +1,11 @@
+{
+  "source": {
+    "kind": "answer",
+    "question_id": 123,
+    "answer_id": 456
+  },
+  "title": "Café answer",
+  "author": "Example author",
+  "published_at_epoch_seconds": 1735689600,
+  "body_html": "<p>答え</p>"
+}

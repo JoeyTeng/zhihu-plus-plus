@@ -19,6 +19,9 @@ package com.github.zly2006.zhihu.util
 
 import com.fleeksoft.ksoup.Ksoup
 import com.fleeksoft.ksoup.nodes.Element
+import com.github.zly2006.zhihu.core.ZhihuDetail
+import com.github.zly2006.zhihu.core.ZhihuDocuments
+import com.github.zly2006.zhihu.core.ZhihuTarget
 import com.github.zly2006.zhihu.data.DataHolder
 import com.github.zly2006.zhihu.util.twoDigitString
 import io.ktor.client.HttpClient
@@ -33,9 +36,6 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.time.Clock
@@ -71,23 +71,6 @@ data class ArticleExportComment(
     val createdTimeText: String,
     val imageSrc: String = "",
 )
-
-@Serializable
-private data class StructuredArticleExport(
-    val version: Int,
-    @SerialName("source_url") val sourceUrl: String,
-    val title: String,
-    val author: String?,
-    @SerialName("published_at") val publishedAt: String?,
-    @SerialName("updated_at") val updatedAt: String?,
-    @SerialName("body_html") val bodyHtml: String,
-    val images: Map<String, String>,
-)
-
-private val structuredArticleExportJson = Json {
-    prettyPrint = true
-    explicitNulls = true
-}
 
 fun prepareArticleExportComment(
     authorName: String,
@@ -208,41 +191,25 @@ fun buildArticleExportData(
     else -> throw IllegalArgumentException("Unsupported export content type: ${content::class.simpleName}")
 }
 
-@OptIn(ExperimentalTime::class)
 internal fun buildStructuredArticleExportJson(
     content: DataHolder.Content,
 ): String? {
-    val sourceUrl = when (content) {
-        is DataHolder.Answer -> {
-            if (content.question.id <= 0L || content.id <= 0L) return null
-            "https://www.zhihu.com/question/${content.question.id}/answer/${content.id}"
-        }
-
-        is DataHolder.Article -> {
-            if (content.id <= 0L) return null
-            "https://zhuanlan.zhihu.com/p/${content.id}"
-        }
-
+    val source = when (content) {
+        is DataHolder.Answer -> ZhihuTarget.Answer(content.question.id, content.id)
+        is DataHolder.Article -> ZhihuTarget.Article(content.id)
         else -> return null
     }
     val exportData = buildArticleExportData(content, includeAppAttribution = false)
-    if (exportData.title.isBlank() || exportData.content.isBlank()) return null
-
-    return structuredArticleExportJson.encodeToString(
-        StructuredArticleExport.serializer(),
-        StructuredArticleExport(
-            version = 1,
-            sourceUrl = sourceUrl,
+    return ZhihuDocuments.fromDetail(
+        ZhihuDetail(
+            source = source,
             title = exportData.title,
-            author = exportData.authorName.takeIf(String::isNotBlank),
-            publishedAt = exportData.footerData.createdEpochSeconds.takeIf { it > 0L }
-                ?.let { Instant.fromEpochSeconds(it).toString() },
-            updatedAt = exportData.footerData.updatedEpochSeconds.takeIf { it > 0L }
-                ?.let { Instant.fromEpochSeconds(it).toString() },
             bodyHtml = exportData.content,
-            images = emptyMap(),
+            author = exportData.authorName,
+            publishedAtEpochSeconds = exportData.footerData.createdEpochSeconds,
+            updatedAtEpochSeconds = exportData.footerData.updatedEpochSeconds,
         ),
-    )
+    )?.let(ZhihuDocuments::encode)
 }
 
 fun buildArticleExportHtml(
