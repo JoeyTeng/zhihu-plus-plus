@@ -283,18 +283,22 @@ class ArticleViewModel(
                         endorsements = emptyList()
                         Log.e("ArticleViewModel", "Answer not found")
                     } else {
+                        val renderedAnswerHtml = withContext(Dispatchers.Default) {
+                            applySegmentInfosToHtml(
+                                content = answer.content,
+                                segmentInfos = answer.segmentInfos,
+                                sourceUrl = "https://www.zhihu.com/question/${answer.question.id}/answer/${answer.id}",
+                                contentId = answer.id.toString(),
+                                contentType = "answer",
+                            )
+                        }
+                        if (requestId != articleLoadId.value) return@launch
                         val sharedData = sharedArticleAnswerSwitchState
                         title = answer.question.title
                         authorName = answer.author.name
                         authorId = answer.author.id
                         authorUrlToken = answer.author.urlToken
-                        content = applySegmentInfosToHtml(
-                            content = answer.content,
-                            segmentInfos = answer.segmentInfos,
-                            sourceUrl = "https://www.zhihu.com/question/${answer.question.id}/answer/${answer.id}",
-                            contentId = answer.id.toString(),
-                            contentType = "answer",
-                        )
+                        content = renderedAnswerHtml
                         attachment = answer.attachment
                         authorBio = answer.author.headline
                         authorAvatarSrc = answer.author.avatarUrl
@@ -315,22 +319,26 @@ class ArticleViewModel(
                         exportAttempt.compareAndSet(requestAttempt, StructuredExportAttempt(answer))
                         isLoading = false
 
-                        environment.postHistoryDestination(
-                            Article(
-                                id = answer.id,
-                                type = ArticleType.Answer,
-                                title = answer.question.title,
-                                authorName = answer.author.name,
-                                authorBio = answer.author.headline,
-                                avatarSrc = answer.author.avatarUrl,
-                                excerpt = answer.excerpt,
-                                authorId = answer.author.id,
-                                authorUrlToken = answer.author.urlToken,
-                                questionId = answer.question.id,
-                            ),
-                        )
+                        withContext(Dispatchers.Default) {
+                            environment.postHistoryDestination(
+                                Article(
+                                    id = answer.id,
+                                    type = ArticleType.Answer,
+                                    title = answer.question.title,
+                                    authorName = answer.author.name,
+                                    authorBio = answer.author.headline,
+                                    avatarSrc = answer.author.avatarUrl,
+                                    excerpt = answer.excerpt,
+                                    authorId = answer.author.id,
+                                    authorUrlToken = answer.author.urlToken,
+                                    questionId = answer.question.id,
+                                ),
+                            )
+                        }
                         if (requestId != articleLoadId.value) return@launch
-                        environment.recordOpenEvent(article, answer.question.id)
+                        withContext(Dispatchers.Default) {
+                            environment.recordOpenEvent(article, answer.question.id)
+                        }
                         if (requestId != articleLoadId.value) return@launch
                         if (sharedData.navigator !is CollectionAnswerNavigator) {
                             val existingNav = sharedData.navigator
@@ -367,15 +375,19 @@ class ArticleViewModel(
                         content = "<h1>你似乎来到了没有知识存在的荒原</h1>"
                         Log.e("ArticleViewModel", "Article not found")
                     } else {
+                        val renderedArticleHtml = withContext(Dispatchers.Default) {
+                            applySegmentInfosToHtml(
+                                content = loadedArticle.content,
+                                segmentInfos = loadedArticle.segmentInfos,
+                                sourceUrl = "https://zhuanlan.zhihu.com/p/${loadedArticle.id}",
+                                contentId = loadedArticle.id.toString(),
+                                contentType = "article",
+                            )
+                        }
+                        if (requestId != articleLoadId.value) return@launch
                         endorsements = emptyList()
                         title = loadedArticle.title
-                        content = applySegmentInfosToHtml(
-                            content = loadedArticle.content,
-                            segmentInfos = loadedArticle.segmentInfos,
-                            sourceUrl = "https://zhuanlan.zhihu.com/p/${loadedArticle.id}",
-                            contentId = loadedArticle.id.toString(),
-                            contentType = "article",
-                        )
+                        content = renderedArticleHtml
                         voteUpCount = loadedArticle.voteupCount
                         votersTotal = loadedArticle.voteupCount
                         commentCount = loadedArticle.commentCount
@@ -395,21 +407,25 @@ class ArticleViewModel(
                         exportAttempt.compareAndSet(requestAttempt, StructuredExportAttempt(loadedArticle))
                         isLoading = false
 
-                        environment.postHistoryDestination(
-                            Article(
-                                id = loadedArticle.id,
-                                type = ArticleType.Article,
-                                title = loadedArticle.title,
-                                authorName = loadedArticle.author.name,
-                                authorBio = loadedArticle.author.headline,
-                                avatarSrc = loadedArticle.author.avatarUrl,
-                                excerpt = loadedArticle.excerpt,
-                                authorId = loadedArticle.author.id,
-                                authorUrlToken = loadedArticle.author.urlToken,
-                            ),
-                        )
+                        withContext(Dispatchers.Default) {
+                            environment.postHistoryDestination(
+                                Article(
+                                    id = loadedArticle.id,
+                                    type = ArticleType.Article,
+                                    title = loadedArticle.title,
+                                    authorName = loadedArticle.author.name,
+                                    authorBio = loadedArticle.author.headline,
+                                    avatarSrc = loadedArticle.author.avatarUrl,
+                                    excerpt = loadedArticle.excerpt,
+                                    authorId = loadedArticle.author.id,
+                                    authorUrlToken = loadedArticle.author.urlToken,
+                                ),
+                            )
+                        }
                         if (requestId != articleLoadId.value) return@launch
-                        environment.recordOpenEvent(this@ArticleViewModel.article, null)
+                        withContext(Dispatchers.Default) {
+                            environment.recordOpenEvent(this@ArticleViewModel.article, null)
+                        }
                     }
                 }
             } catch (e: CancellationException) {
