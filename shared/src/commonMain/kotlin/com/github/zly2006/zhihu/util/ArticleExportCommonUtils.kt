@@ -20,6 +20,7 @@ package com.github.zly2006.zhihu.util
 import com.fleeksoft.ksoup.Ksoup
 import com.fleeksoft.ksoup.nodes.Element
 import com.github.zly2006.zhihu.core.ZhihuDetail
+import com.github.zly2006.zhihu.core.ZhihuDocument
 import com.github.zly2006.zhihu.core.ZhihuDocuments
 import com.github.zly2006.zhihu.core.ZhihuTarget
 import com.github.zly2006.zhihu.data.DataHolder
@@ -193,10 +194,12 @@ fun buildArticleExportData(
 
 internal fun buildStructuredArticleExportJson(
     content: DataHolder.Content,
-): String? {
-    val source = when (content) {
-        is DataHolder.Answer -> ZhihuTarget.Answer(content.question.id, content.id)
-        is DataHolder.Article -> ZhihuTarget.Article(content.id)
+): String? = buildStructuredArticleExportDocument(content)?.let(ZhihuDocuments::encode)
+
+internal fun buildStructuredArticleExportDocument(content: DataHolder.Content): ZhihuDocument? {
+    val (source, author) = when (content) {
+        is DataHolder.Answer -> ZhihuTarget.Answer(content.question.id, content.id) to content.author
+        is DataHolder.Article -> ZhihuTarget.Article(content.id) to content.author
         else -> return null
     }
     val exportData = buildArticleExportData(content, includeAppAttribution = false)
@@ -208,8 +211,20 @@ internal fun buildStructuredArticleExportJson(
             author = exportData.authorName,
             publishedAtEpochSeconds = exportData.footerData.createdEpochSeconds,
             updatedAtEpochSeconds = exportData.footerData.updatedEpochSeconds,
+            authorUrl = author.publicProfileUrl(),
+            questionUrl = (source as? ZhihuTarget.Answer)?.let {
+                "https://www.zhihu.com/question/${it.questionId}"
+            },
         ),
-    )?.let(ZhihuDocuments::encode)
+    )
+}
+
+private val PROFILE_URL_TOKEN = Regex("[A-Za-z0-9_-]{1,128}")
+
+private fun DataHolder.Author.publicProfileUrl(): String? {
+    if (isPrivacy || !PROFILE_URL_TOKEN.matches(urlToken)) return null
+    val profileType = if (isOrg) "org" else "people"
+    return "https://www.zhihu.com/$profileType/$urlToken"
 }
 
 fun buildArticleExportHtml(

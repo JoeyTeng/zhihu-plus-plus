@@ -29,18 +29,25 @@ import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.HttpClientEngineFactory
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.get
+import io.ktor.client.request.prepareGet
 import io.ktor.client.request.request
+import io.ktor.client.request.url
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.URLProtocol
+import io.ktor.http.Url
 import kotlinx.atomicfu.locks.ReentrantLock
 import kotlinx.atomicfu.locks.reentrantLock
 import kotlinx.atomicfu.locks.withLock
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -62,6 +69,7 @@ class ZhihuAccountClient internal constructor(
         get() = accountStore.accountState
     private val accountId = accountState.value.activeAccountId
     private var closed = false
+    private val exportJobs = mutableSetOf<Job>()
     internal val isCurrent: Boolean
         get() = !closed && accountState.value.activeAccountId == accountId
     private val cookies = accountState.value.session.cookies
@@ -112,8 +120,7 @@ class ZhihuAccountClient internal constructor(
             this.method = method
             block()
             if (profile == ZhihuRequestProfile.Web) {
-                requestCookies["_xsrf"]?.takeIf(String::isNotBlank)?.let { headers["x-xsrftoken"] = it }
-                signZhihuFetchRequest(requestCookies)
+                applyAccountWebHeaders(requestCookies)
             }
         }
         if (method != HttpMethod.Get || response.status != HttpStatusCode.Unauthorized) return response
@@ -137,10 +144,36 @@ class ZhihuAccountClient internal constructor(
                 this.method = method
                 block()
                 if (profile == ZhihuRequestProfile.Web) {
-                    retryCookies["_xsrf"]?.takeIf(String::isNotBlank)?.let { headers["x-xsrftoken"] = it }
-                    signZhihuFetchRequest(retryCookies)
+                    applyAccountWebHeaders(retryCookies)
                 }
             }.raiseForStatus()
+    }
+
+    internal suspend fun <T> readExportDetail(
+        url: String,
+        include: String,
+        consume: suspend (HttpResponse, HttpClient) -> T,
+    ): T = coroutineScope {
+        val target = Url(url)
+        require(target.protocol == URLProtocol.HTTPS && target.host == "www.zhihu.com" && target.port == 443)
+        val exportJob = coroutineContext.job
+        val (requestCookies, userAgent) = accountStore.sessionLock.withLock {
+            check(isCurrent) { "账号客户端已失效" }
+            val snapshot = cookies.toMutableMap() to load().userAgent
+            exportJobs.add(exportJob)
+            snapshot
+        }
+        try {
+            createAccountHttpClient(requestCookies, userAgent, followRedirects = false).use { transport ->
+                val statement = transport.prepareGet(url) {
+                    if (include.isNotEmpty()) url { parameters["include"] = include }
+                    applyAccountWebHeaders(requestCookies)
+                }
+                statement.execute { response -> consume(response, transport) }
+            }
+        } finally {
+            accountStore.sessionLock.withLock { exportJobs.remove(exportJob) }
+        }
     }
 
     suspend fun get(url: String, profile: ZhihuRequestProfile = ZhihuRequestProfile.Web, block: suspend HttpRequestBuilder.() -> Unit = {}): HttpResponse = request(url, HttpMethod.Get, profile, block)
@@ -181,6 +214,9 @@ class ZhihuAccountClient internal constructor(
 
     override fun close() = accountStore.sessionLock.withLock {
         closed = true
+        val runningExports = exportJobs.toList()
+        exportJobs.clear()
+        runningExports.forEach { it.cancel() }
         if (mobileClient.isInitialized()) mobileClient.value.close()
         client.close()
     }
@@ -524,13 +560,20 @@ internal fun createAccountHttpClient(
     cookies: MutableMap<String, String>,
     userAgent: String,
     cookieLock: ReentrantLock = reentrantLock(),
+    followRedirects: Boolean = true,
     onCookieChanged: () -> Unit = {},
 ): HttpClient {
     val configure: io.ktor.client.HttpClientConfig<*>.() -> Unit = {
+        this.followRedirects = followRedirects
         installZhihuCommonClientConfig(cookies, userAgent, onCookieChanged, cookieLock = cookieLock)
     }
     return accountHttpClientEngineForTesting?.let { HttpClient(it, configure) }
         ?: HttpClient(accountHttpClientEngineFactory, configure)
+}
+
+private fun HttpRequestBuilder.applyAccountWebHeaders(cookies: Map<String, String>) {
+    cookies["_xsrf"]?.takeIf(String::isNotBlank)?.let { headers["x-xsrftoken"] = it }
+    signZhihuFetchRequest(cookies)
 }
 
 private fun ZhihuAccountSession.hasSameIdentityAs(other: ZhihuAccountSession): Boolean {

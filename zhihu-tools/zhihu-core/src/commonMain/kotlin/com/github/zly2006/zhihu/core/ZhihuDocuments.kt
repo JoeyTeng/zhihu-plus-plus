@@ -17,6 +17,7 @@
 
 package com.github.zly2006.zhihu.core
 
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -72,8 +73,11 @@ data class ZhihuDetail(
     @SerialName("published_at_epoch_seconds") val publishedAtEpochSeconds: Long? = null,
     @SerialName("updated_at_epoch_seconds") val updatedAtEpochSeconds: Long? = null,
     val images: Map<String, String> = emptyMap(),
+    @SerialName("author_url") val authorUrl: String? = null,
+    @SerialName("question_url") val questionUrl: String? = null,
 )
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class ZhihuDocument(
     val version: Int,
@@ -84,6 +88,10 @@ data class ZhihuDocument(
     @SerialName("updated_at") val updatedAt: String? = null,
     @SerialName("body_html") val bodyHtml: String,
     val images: Map<String, String> = emptyMap(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("author_url") val authorUrl: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("question_url") val questionUrl: String? = null,
 )
 
 object ZhihuDocuments {
@@ -113,6 +121,8 @@ object ZhihuDocuments {
             updatedAt = detail.updatedAtEpochSeconds.toIsoUtcOrNull(),
             bodyHtml = detail.bodyHtml,
             images = detail.images,
+            authorUrl = detail.authorUrl?.takeIf(String::isNotBlank),
+            questionUrl = detail.questionUrl?.takeIf(String::isNotBlank),
         )
     }
 

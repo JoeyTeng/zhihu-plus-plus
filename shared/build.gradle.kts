@@ -273,6 +273,7 @@ kotlin {
         }
         macosMain.dependencies {
             implementation("io.ktor:ktor-client-darwin:3.5.0")
+            implementation("io.ktor:ktor-server-cio:3.5.0")
         }
         jvmTest.dependencies {
             implementation("org.jetbrains.compose.ui:ui-test:1.11.1")

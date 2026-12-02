@@ -99,22 +99,30 @@ class ArticleExportCommonUtilsTest {
 
     @Test
     fun structuredArticleJsonUsesLoadedAnswerFieldsAndCanonicalUrl() {
-        val json = Json.parseToJsonElement(
-            checkNotNull(
-                buildStructuredArticleExportJson(
-                    content = sampleAnswerContent(),
-                ),
-            ),
-        ).jsonObject
+        val encoded = checkNotNull(buildStructuredArticleExportJson(sampleAnswerContent()))
+        val json = Json.parseToJsonElement(encoded).jsonObject
 
         assertEquals(
-            setOf("version", "source_url", "title", "author", "published_at", "updated_at", "body_html", "images"),
+            setOf(
+                "version",
+                "source_url",
+                "title",
+                "author",
+                "published_at",
+                "updated_at",
+                "body_html",
+                "images",
+                "author_url",
+                "question_url",
+            ),
             json.keys,
         )
         assertEquals(1, json.getValue("version").jsonPrimitive.int)
         assertEquals("https://www.zhihu.com/question/2001/answer/2002", json.getValue("source_url").jsonPrimitive.content)
         assertEquals("回答问题", json.getValue("title").jsonPrimitive.content)
         assertEquals("作者", json.getValue("author").jsonPrimitive.content)
+        assertEquals("https://www.zhihu.com/people/export-author", json.getValue("author_url").jsonPrimitive.content)
+        assertEquals("https://www.zhihu.com/question/2001", json.getValue("question_url").jsonPrimitive.content)
         assertEquals("2024-03-09T16:00:00Z", json.getValue("published_at").jsonPrimitive.content)
         assertEquals("2024-03-09T16:10:00Z", json.getValue("updated_at").jsonPrimitive.content)
         assertEquals("<p>原始回答正文</p>", json.getValue("body_html").jsonPrimitive.content)
@@ -124,22 +132,19 @@ class ArticleExportCommonUtilsTest {
     @Test
     fun structuredArticleJsonSupportsArticleUrlAndExplicitNullMetadata() {
         val article = sampleArticleContent().copy(
-            author = sampleAuthor(name = ""),
+            author = sampleAuthor(name = "").copy(isPrivacy = true),
             created = 0L,
             updated = 0L,
         )
-        val json = Json.parseToJsonElement(
-            checkNotNull(
-                buildStructuredArticleExportJson(
-                    content = article,
-                ),
-            ),
-        ).jsonObject
+        val encoded = checkNotNull(buildStructuredArticleExportJson(article))
+        val json = Json.parseToJsonElement(encoded).jsonObject
 
         assertEquals("https://zhuanlan.zhihu.com/p/1001", json.getValue("source_url").jsonPrimitive.content)
         assertEquals("导出公共路径", json.getValue("title").jsonPrimitive.content)
         assertEquals("<p>正文</p>", json.getValue("body_html").jsonPrimitive.content)
         assertEquals(JsonNull, json.getValue("author"))
+        assertTrue("author_url" !in json)
+        assertTrue("question_url" !in json)
         assertEquals(JsonNull, json.getValue("published_at"))
         assertEquals(JsonNull, json.getValue("updated_at"))
     }

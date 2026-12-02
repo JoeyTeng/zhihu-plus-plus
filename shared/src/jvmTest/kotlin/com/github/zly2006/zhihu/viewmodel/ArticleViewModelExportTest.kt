@@ -32,7 +32,6 @@ import com.github.zly2006.zhihu.navigation.ArticleType
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -44,6 +43,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -222,12 +222,13 @@ class ArticleViewModelExportTest {
             model.content = "<p>临时视图正文</p>"
             val json = Json.parseToJsonElement(checkNotNull(model.structuredJsonExport())).jsonObject
             assertEquals(
-                setOf("version", "source_url", "title", "author", "published_at", "updated_at", "body_html", "images"),
+                setOf("version", "source_url", "title", "author", "author_url", "published_at", "updated_at", "body_html", "images"),
                 json.keys,
             )
             assertEquals("https://zhuanlan.zhihu.com/p/123", json.getValue("source_url").jsonPrimitive.content)
             assertEquals("详情标题", json.getValue("title").jsonPrimitive.content)
             assertEquals("详情作者", json.getValue("author").jsonPrimitive.content)
+            assertEquals("https://www.zhihu.com/people/detail-token", json.getValue("author_url").jsonPrimitive.content)
             assertEquals("2024-03-09T16:00:00Z", json.getValue("published_at").jsonPrimitive.content)
             assertEquals("2024-03-09T16:10:00Z", json.getValue("updated_at").jsonPrimitive.content)
             assertEquals("<p>完整正文</p>", json.getValue("body_html").jsonPrimitive.content)

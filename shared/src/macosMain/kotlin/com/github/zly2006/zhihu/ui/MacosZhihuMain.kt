@@ -26,6 +26,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,7 +63,9 @@ import com.github.zly2006.zhihu.platform.platformBottomBarItemLimit
 import com.github.zly2006.zhihu.platform.rememberExternalUrlOpener
 import com.github.zly2006.zhihu.platform.rememberSettingsStore
 import com.github.zly2006.zhihu.platform.rememberUserMessageSink
+import com.github.zly2006.zhihu.platform.resolveNativeZhihuContent
 import com.github.zly2006.zhihu.platform.saveNativeJsonWithSavePanel
+import com.github.zly2006.zhihu.platform.startZhihuLocalBridge
 import com.github.zly2006.zhihu.theme.ThemeManager
 import com.github.zly2006.zhihu.ui.subscreens.BOTTOM_BAR_ITEMS_PREFERENCE_KEY
 import com.github.zly2006.zhihu.ui.subscreens.BOTTOM_BAR_ITEM_ORDER_PREFERENCE_KEY
@@ -98,6 +101,16 @@ fun MacosZhihuMain(windowChrome: MacosWindowChromeHost? = null) {
     val coroutineScope = rememberCoroutineScope()
     val openExternalUrl = rememberExternalUrlOpener()
     val userMessages = rememberUserMessageSink()
+    DisposableEffect(windowChrome) {
+        val bridge = if (windowChrome == null) {
+            null
+        } else {
+            runCatching { startZhihuLocalBridge(::resolveNativeZhihuContent) }
+                .onFailure { userMessages.showShortMessage("无法启动本机正文导出接口") }
+                .getOrNull()
+        }
+        onDispose { bridge?.close() }
+    }
     val preferenceState = rememberMacosZhihuMainPreferenceState()
     var mainTabNavigationTarget by remember { mutableStateOf<TopLevelDestination?>(null) }
     var currentMainTabOpenFrom by remember { mutableStateOf<String?>(null) }

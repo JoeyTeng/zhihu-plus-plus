@@ -25,6 +25,10 @@ import io.ktor.client.request.get
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -33,6 +37,72 @@ import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 
 class ZhihuAccountClientTest {
+    @Test
+    fun documentExportKeepsRedirectAndCookieChangesInsideItsTransport() = runTest {
+        val requests = mutableListOf<String>()
+        withAccountEngine(
+            MockEngine { request ->
+                requests += request.url.host
+                if (request.url.encodedPath == "/api/v4/answers/123") {
+                    assertEquals("content", request.url.parameters["include"])
+                    respond(
+                        "",
+                        HttpStatusCode.Found,
+                        headersOf(
+                            HttpHeaders.Location to listOf("https://example.invalid/redirect"),
+                            HttpHeaders.SetCookie to listOf("z_c0=export-only; Path=/"),
+                        ),
+                    )
+                } else {
+                    respond("{}")
+                }
+            },
+        ) {
+            val repository = ZhihuAccountRepository(ClientInMemoryAccountSessionStore()).apply {
+                save(ZhihuAccountSession(login = true, cookies = mutableMapOf("z_c0" to "original-cookie")))
+            }
+            val store = ZhihuAccountStore(repository)
+            try {
+                val client = store.client
+                val status = client.readExportDetail("https://www.zhihu.com/api/v4/answers/123", "content") { response, _ ->
+                    response.status
+                }
+                assertEquals(HttpStatusCode.Found, status)
+                assertEquals(listOf("www.zhihu.com"), requests)
+                assertEquals("original-cookie", repository.load().cookies["z_c0"])
+                assertEquals(HttpStatusCode.OK, client.httpClient().get("https://www.zhihu.com/").status)
+            } finally {
+                store.close()
+            }
+        }
+    }
+
+    @Test
+    fun signingOutCancelsAnInFlightDocumentExport() = runTest {
+        withAccountEngine(MockEngine { respond("{}") }) {
+            val repository = ZhihuAccountRepository(ClientInMemoryAccountSessionStore()).apply {
+                save(ZhihuAccountSession(login = true, cookies = mutableMapOf("z_c0" to "original-cookie")))
+            }
+            val store = ZhihuAccountStore(repository)
+            try {
+                val inExport = CompletableDeferred<Unit>()
+                val pending = async {
+                    assertFailsWith<CancellationException> {
+                        store.client.readExportDetail("https://www.zhihu.com/api/v4/answers/123", "content") { _, _ ->
+                            inExport.complete(Unit)
+                            awaitCancellation()
+                        }
+                    }
+                }
+                inExport.await()
+                store.replaceSession(ZhihuAccountSession())
+                pending.await()
+            } finally {
+                store.close()
+            }
+        }
+    }
+
     @Test
     fun rejectedCapturedRefreshTokenDoesNotOverwriteTheSavedSession() = runTest {
         withAccountEngine(
