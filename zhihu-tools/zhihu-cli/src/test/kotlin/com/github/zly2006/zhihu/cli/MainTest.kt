@@ -120,6 +120,35 @@ class MainTest {
     }
 
     @Test
+    fun replacesTheFilesystemTargetOfAnOutputPathWithSymlinkAndParentSegments() {
+        val directory = Files.createTempDirectory("zhihu-cli-test")
+        try {
+            if ("posix" !in directory.fileSystem.supportedFileAttributeViews()) return
+            val physical = Files.createDirectory(directory.resolve("physical"))
+            val child = Files.createDirectory(physical.resolve("child"))
+            val link = Files.createSymbolicLink(directory.resolve("link"), child)
+            val decoy = Files.writeString(directory.resolve("document.json"), "keep")
+            val expectedOutput = physical.resolve("document.json")
+
+            val result = invoke(
+                arrayOf("export", "--input", "-", "--output", link.resolve("../document.json").toString()),
+                fixtureBytes(),
+            )
+
+            assertEquals(0, result.status)
+            assertEquals("keep", Files.readString(decoy))
+            assertEquals(
+                ANSWER_URL,
+                ZhihuDocuments.decodeInput(Files.readString(expectedOutput)).sourceUrl,
+            )
+        } finally {
+            Files.walk(directory).use { paths ->
+                paths.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) }
+            }
+        }
+    }
+
+    @Test
     fun printsHelpWithSyntaxAndTypedSourceRule() {
         val result = invoke(arrayOf("export", "--help"), byteArrayOf())
 

@@ -155,6 +155,8 @@ class ZhihuDocumentsTest {
 
         listOf(
             "http://www.zhihu.com/question/1/answer/2",
+            "http\u017F://www.zhihu.com/question/1/answer/2",
+            "https://www.zh\u0131hu.com/question/1/answer/2",
             "https://evil.example/question/1/answer/2",
             "https://www.zhihu.com.evil.example/question/1/answer/2",
             "https://www.zhihu.com@evil.example/question/1/answer/2",

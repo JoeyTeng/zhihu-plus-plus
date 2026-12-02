@@ -118,14 +118,16 @@ object ZhihuDocuments {
 
     fun parseUrl(url: String): ZhihuTarget? {
         val schemeEnd = url.indexOf("://")
-        if (schemeEnd < 0 || !url.substring(0, schemeEnd).equals("https", ignoreCase = true)) return null
+        if (schemeEnd < 0) return null
+        val scheme = url.substring(0, schemeEnd)
+        if (scheme.any { it.code > 127 } || !scheme.equals("https", ignoreCase = true)) return null
 
         val authorityStart = schemeEnd + 3
         val authorityEnd = indexOfAnyFrom(url, authorityStart, '/', '?', '#').let { index ->
             if (index < 0) url.length else index
         }
         val authority = url.substring(authorityStart, authorityEnd)
-        if (authority.isEmpty() || '@' in authority || authority.any { it.isWhitespace() }) return null
+        if (authority.isEmpty() || '@' in authority || authority.any { it.code !in 33..126 }) return null
 
         val host = when {
             authority.equals(ANSWER_HOST, ignoreCase = true) ||

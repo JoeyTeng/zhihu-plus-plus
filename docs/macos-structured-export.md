@@ -32,4 +32,4 @@ zhihu-tools/zhihu-cli/build/install/zhihu/bin/zhihu export \
 
 专栏详情的 `source` 使用 `{"kind": "article", "article_id": 123}`。作者、两个时间字段和图片字节可省略。图片内嵌时，`images` 用原始图片地址作为键，文件字节的 Base64 编码作为值。
 
-`--input -` 从标准输入读取，`--output -` 或省略该参数时把 v1 JSON 写到标准输出。`--url` 用于核对文档属于指定回答或专栏。Downloader 可以把输出交给现有 PDF 工具。全文取得及登录仍由上游数据源负责。
+`--input -` 从标准输入读取，`--output -` 或省略该参数时把 v1 JSON 写到标准输出。`--url` 用于核对文档属于指定回答或专栏。输入和输出各限 64 MiB。Downloader 可以把输出交给现有 PDF 工具。全文取得及登录仍由上游数据源负责。

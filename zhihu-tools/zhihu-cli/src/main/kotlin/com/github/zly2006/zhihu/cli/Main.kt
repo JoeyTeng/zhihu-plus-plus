@@ -34,7 +34,7 @@ import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import kotlin.system.exitProcess
 
-private const val MAX_INPUT_BYTES = 64 * 1024 * 1024
+private const val MAX_DOCUMENT_BYTES = 64 * 1024 * 1024
 
 private const val HELP = """
 Usage:
@@ -46,7 +46,7 @@ canonical JSON document. Input `-` reads stdin; output `-` or an omitted
 
 When `--url` is supplied, it must identify the same Zhihu answer or article as
 the input document's canonical source URL.
-Input is limited to 64 MiB of UTF-8 JSON.
+Input and output are limited to 64 MiB of UTF-8 JSON.
 
 Options:
   --input <path|->       Required JSON input file, or `-` for stdin.
@@ -62,6 +62,7 @@ private enum class Failure(val diagnostic: String) {
     INPUT_ENCODING("error: input is not valid UTF-8"),
     INPUT_INVALID("error: input is invalid"),
     URL_MISMATCH("error: source URL does not match"),
+    OUTPUT_TOO_LARGE("error: output exceeds 64 MiB limit"),
     OUTPUT_WRITE("error: output could not be written"),
 }
 
@@ -191,6 +192,7 @@ private fun export(
     } catch (_: RuntimeException) {
         return fail(Failure.INPUT_INVALID, stderr)
     }
+    if (encoded.size > MAX_DOCUMENT_BYTES) return fail(Failure.OUTPUT_TOO_LARGE, stderr)
 
     return if (arguments.output == "-") {
         writeStdout(encoded, stdout, stderr)
@@ -209,12 +211,12 @@ private fun readBounded(input: InputStream): ByteArray {
         if (count == 0) {
             val next = input.read()
             if (next < 0) break
-            if (total == MAX_INPUT_BYTES) throw InputTooLargeException()
+            if (total == MAX_DOCUMENT_BYTES) throw InputTooLargeException()
             result.write(next)
             total++
             continue
         }
-        if (count > MAX_INPUT_BYTES - total) throw InputTooLargeException()
+        if (count > MAX_DOCUMENT_BYTES - total) throw InputTooLargeException()
         result.write(buffer, 0, count)
         total += count
     }
@@ -242,7 +244,7 @@ private fun writeStdout(bytes: ByteArray, stdout: OutputStream, stderr: PrintStr
 private fun writeFileAtomically(path: String, bytes: ByteArray, stderr: PrintStream): Int {
     var temporary: Path? = null
     return try {
-        val destination = Paths.get(path).toAbsolutePath().normalize()
+        val destination = Paths.get(path).toAbsolutePath()
         val parent = destination.parent ?: throw IOException()
         temporary = Files.createTempFile(parent, ".zhihu-export-", ".tmp")
         Files.newOutputStream(temporary, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING).use {
@@ -278,7 +280,7 @@ private fun writeHelp(stdout: OutputStream, stderr: PrintStream): Int = try {
 }
 
 private fun fail(failure: Failure, stderr: PrintStream): Int {
-    stderr.println(failure.diagnostic)
+    stderr.print("${failure.diagnostic}\n")
     return 2
 }
 
