@@ -200,7 +200,9 @@ class ArticleViewModel(
     private var aigcReadSyncStarted = false
     private val openedAtEpochSeconds = Clock.System.now().epochSeconds
     private var aiSummaryJob: Job? = null
+    private var exportSourceContent: DataHolder.Content? = null
     private val exportAttempt = atomic(StructuredExportAttempt())
+    private val articleLoadId = atomic(0)
 
     // scroll fix
     var rememberedScrollY by mutableIntStateOf(0)
@@ -263,152 +265,159 @@ class ArticleViewModel(
     @OptIn(ExperimentalStdlibApi::class)
     fun loadArticle(environment: ArticleLoadEnvironment) {
         if (httpClient == null) return
+        val requestId = articleLoadId.incrementAndGet()
         val requestAttempt = StructuredExportAttempt()
         exportAttempt.value = requestAttempt
-        isLoading = true
-        viewModelScope.launch {
-            withContext(Dispatchers.Default) {
-                try {
-                    if (article.type == ArticleType.Answer) {
-                        val sharedData = sharedArticleAnswerSwitchState
-                        val answer = environment.fetchContentDetail(article) as? DataHolder.Answer
-                        if (answer != null) {
-                            title = answer.question.title
-                            authorName = answer.author.name
-                            authorId = answer.author.id
-                            authorUrlToken = answer.author.urlToken
-                            content = applySegmentInfosToHtml(
-                                content = answer.content,
-                                segmentInfos = answer.segmentInfos,
-                                sourceUrl = "https://www.zhihu.com/question/${answer.question.id}/answer/${answer.id}",
-                                contentId = answer.id.toString(),
-                                contentType = "answer",
-                            )
-                            attachment = answer.attachment
-                            authorBio = answer.author.headline
-                            authorAvatarSrc = answer.author.avatarUrl
-                            authorBadge = answer.author.badgeV2.officialBadge()
-                            voteUpCount = answer.voteupCount
-                            votersTotal = answer.voteupCount
-                            commentCount = answer.commentCount
-                            questionId = answer.question.id
-                            answerNextIds = answer.paginationInfo?.nextAnswerIds.orEmpty()
-                            voteUpState = VoteUpState.from(answer.reaction?.relation?.vote)
-                            updatedAt = answer.updatedTime
-                            createdAt = answer.createdTime
-                            ipInfo = answer.ipInfo
-                            endorsements = answer.endorsementItems
-                            topics = emptyList()
-                            previewContent = ""
-                            exportAttempt.compareAndSet(requestAttempt, StructuredExportAttempt(answer))
-                            isLoading = false
+        viewModelScope.launch(Dispatchers.Main.immediate) {
+            isLoading = true
+            try {
+                val loadedContent = withContext(Dispatchers.Default) {
+                    environment.fetchContentDetail(article)
+                }
+                if (requestId != articleLoadId.value) return@launch
 
-                            environment.postHistoryDestination(
-                                Article(
-                                    id = answer.id,
-                                    type = ArticleType.Answer,
-                                    title = answer.question.title,
-                                    authorName = answer.author.name,
-                                    authorBio = answer.author.headline,
-                                    avatarSrc = answer.author.avatarUrl,
-                                    excerpt = answer.excerpt,
-                                    authorId = answer.author.id,
-                                    authorUrlToken = answer.author.urlToken,
+                if (article.type == ArticleType.Answer) {
+                    val answer = loadedContent as? DataHolder.Answer
+                    if (answer == null) {
+                        content = "<h1>你似乎来到了没有知识存在的荒原</h1>"
+                        endorsements = emptyList()
+                        Log.e("ArticleViewModel", "Answer not found")
+                    } else {
+                        val sharedData = sharedArticleAnswerSwitchState
+                        title = answer.question.title
+                        authorName = answer.author.name
+                        authorId = answer.author.id
+                        authorUrlToken = answer.author.urlToken
+                        content = applySegmentInfosToHtml(
+                            content = answer.content,
+                            segmentInfos = answer.segmentInfos,
+                            sourceUrl = "https://www.zhihu.com/question/${answer.question.id}/answer/${answer.id}",
+                            contentId = answer.id.toString(),
+                            contentType = "answer",
+                        )
+                        attachment = answer.attachment
+                        authorBio = answer.author.headline
+                        authorAvatarSrc = answer.author.avatarUrl
+                        authorBadge = answer.author.badgeV2.officialBadge()
+                        voteUpCount = answer.voteupCount
+                        votersTotal = answer.voteupCount
+                        commentCount = answer.commentCount
+                        questionId = answer.question.id
+                        answerNextIds = answer.paginationInfo?.nextAnswerIds.orEmpty()
+                        voteUpState = VoteUpState.from(answer.reaction?.relation?.vote)
+                        updatedAt = answer.updatedTime
+                        createdAt = answer.createdTime
+                        ipInfo = answer.ipInfo
+                        endorsements = answer.endorsementItems
+                        topics = emptyList()
+                        previewContent = ""
+                        exportSourceContent = answer
+                        exportAttempt.compareAndSet(requestAttempt, StructuredExportAttempt(answer))
+                        isLoading = false
+
+                        environment.postHistoryDestination(
+                            Article(
+                                id = answer.id,
+                                type = ArticleType.Answer,
+                                title = answer.question.title,
+                                authorName = answer.author.name,
+                                authorBio = answer.author.headline,
+                                avatarSrc = answer.author.avatarUrl,
+                                excerpt = answer.excerpt,
+                                authorId = answer.author.id,
+                                authorUrlToken = answer.author.urlToken,
+                                questionId = answer.question.id,
+                            ),
+                        )
+                        if (requestId != articleLoadId.value) return@launch
+                        environment.recordOpenEvent(article, answer.question.id)
+                        if (requestId != articleLoadId.value) return@launch
+                        if (sharedData.navigator !is CollectionAnswerNavigator) {
+                            val existingNav = sharedData.navigator
+                            val isSameQuestion = when (existingNav) {
+                                is QuestionAnswerNavigator -> existingNav.questionId == questionId
+                                is PaginationInfoNavigator -> existingNav.questionId == questionId
+                                else -> false
+                            }
+                            if (!isSameQuestion) {
+                                sharedData.navigator = QuestionAnswerNavigator(
                                     questionId = answer.question.id,
-                                ),
-                            )
-                            environment.recordOpenEvent(article, answer.question.id)
-                            withContext(Dispatchers.Main.immediate) {
-                                // 设置问题回答导航器（如果当前不是收藏夹导航器）
-                                if (sharedData.navigator !is CollectionAnswerNavigator) {
-                                    val existingNav = sharedData.navigator
-                                    val isSameQuestion = when (existingNav) {
-                                        is QuestionAnswerNavigator -> existingNav.questionId == questionId
-                                        is PaginationInfoNavigator -> existingNav.questionId == questionId
-                                        else -> false
-                                    }
-                                    if (!isSameQuestion) {
-                                        sharedData.navigator = QuestionAnswerNavigator(
-                                            questionId = questionId,
-                                            environment = environment,
-                                        )
-                                    }
-                                }
-                                sharedData.navigator?.pushAnswer(
-                                    toCachedContent(sourceLabel = sharedData.navigator?.sourceName ?: "此问题"),
+                                    environment = environment,
                                 )
                             }
-                            loadAnswerRelationshipEndorsement(environment)
-                            loadMoreVoters(environment, reset = true)
-
-                            // 仅在无前向历史时预取下一个回答
-                            withContext(Dispatchers.Main.immediate) {
-                                sharedData.navigator?.let { nav ->
-                                    if (nav.currentAnswerIndex >= nav.answerHistory.size - 1) {
-                                        nav.prefetchNext(article.id)
-                                    }
-                                    nav.prefetchPrevious(article.id)
-                                }
-                            }
-                        } else {
-                            content = "<h1>你似乎来到了没有知识存在的荒原</h1>"
-                            endorsements = emptyList()
-                            Log.e("ArticleViewModel", "Answer not found")
                         }
-                    } else if (article.type == ArticleType.Article) {
-                        val article = environment.fetchContentDetail(article) as? DataHolder.Article
-                        if (article != null) {
-                            endorsements = emptyList()
-                            title = article.title
-                            content = applySegmentInfosToHtml(
-                                content = article.content,
-                                segmentInfos = article.segmentInfos,
-                                sourceUrl = "https://zhuanlan.zhihu.com/p/${article.id}",
-                                contentId = article.id.toString(),
-                                contentType = "article",
-                            )
-                            voteUpCount = article.voteupCount
-                            votersTotal = article.voteupCount
-                            commentCount = article.commentCount
-                            authorId = article.author.id
-                            authorUrlToken = article.author.urlToken
-                            authorName = article.author.name
-                            authorBio = article.author.headline
-                            authorAvatarSrc = article.author.avatarUrl
-                            authorBadge = article.author.badgeV2.officialBadge()
-                            voteUpState = VoteUpState.from(article.reaction?.relation?.vote)
-                            updatedAt = article.updated
-                            createdAt = article.created
-                            ipInfo = article.ipInfo
-                            topics = article.topics.orEmpty()
-                            previewContent = ""
-                            exportAttempt.compareAndSet(requestAttempt, StructuredExportAttempt(article))
-                            isLoading = false
+                        sharedData.navigator?.pushAnswer(
+                            toCachedContent(sourceLabel = sharedData.navigator?.sourceName ?: "此问题"),
+                        )
+                        if (requestId != articleLoadId.value) return@launch
+                        loadAnswerRelationshipEndorsement(environment)
+                        loadMoreVoters(environment, reset = true)
 
-                            environment.postHistoryDestination(
-                                Article(
-                                    id = article.id,
-                                    type = ArticleType.Article,
-                                    title = article.title,
-                                    authorName = article.author.name,
-                                    authorBio = article.author.headline,
-                                    avatarSrc = article.author.avatarUrl,
-                                    excerpt = article.excerpt,
-                                    authorId = article.author.id,
-                                    authorUrlToken = article.author.urlToken,
-                                ),
-                            )
-                            environment.recordOpenEvent(this@ArticleViewModel.article, null)
-                        } else {
-                            content = "<h1>你似乎来到了没有知识存在的荒原</h1>"
-                            Log.e("ArticleViewModel", "Article not found")
+                        // 仅在无前向历史时预取下一个回答
+                        sharedData.navigator?.let { nav ->
+                            if (nav.currentAnswerIndex >= nav.answerHistory.size - 1) {
+                                nav.prefetchNext(article.id)
+                            }
+                            nav.prefetchPrevious(article.id)
                         }
                     }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.e("ArticleViewModel", "Failed to load content", e)
-                } finally {
+                } else if (article.type == ArticleType.Article) {
+                    val loadedArticle = loadedContent as? DataHolder.Article
+                    if (loadedArticle == null) {
+                        content = "<h1>你似乎来到了没有知识存在的荒原</h1>"
+                        Log.e("ArticleViewModel", "Article not found")
+                    } else {
+                        endorsements = emptyList()
+                        title = loadedArticle.title
+                        content = applySegmentInfosToHtml(
+                            content = loadedArticle.content,
+                            segmentInfos = loadedArticle.segmentInfos,
+                            sourceUrl = "https://zhuanlan.zhihu.com/p/${loadedArticle.id}",
+                            contentId = loadedArticle.id.toString(),
+                            contentType = "article",
+                        )
+                        voteUpCount = loadedArticle.voteupCount
+                        votersTotal = loadedArticle.voteupCount
+                        commentCount = loadedArticle.commentCount
+                        authorId = loadedArticle.author.id
+                        authorUrlToken = loadedArticle.author.urlToken
+                        authorName = loadedArticle.author.name
+                        authorBio = loadedArticle.author.headline
+                        authorAvatarSrc = loadedArticle.author.avatarUrl
+                        authorBadge = loadedArticle.author.badgeV2.officialBadge()
+                        voteUpState = VoteUpState.from(loadedArticle.reaction?.relation?.vote)
+                        updatedAt = loadedArticle.updated
+                        createdAt = loadedArticle.created
+                        ipInfo = loadedArticle.ipInfo
+                        topics = loadedArticle.topics.orEmpty()
+                        previewContent = ""
+                        exportSourceContent = loadedArticle
+                        exportAttempt.compareAndSet(requestAttempt, StructuredExportAttempt(loadedArticle))
+                        isLoading = false
+
+                        environment.postHistoryDestination(
+                            Article(
+                                id = loadedArticle.id,
+                                type = ArticleType.Article,
+                                title = loadedArticle.title,
+                                authorName = loadedArticle.author.name,
+                                authorBio = loadedArticle.author.headline,
+                                avatarSrc = loadedArticle.author.avatarUrl,
+                                excerpt = loadedArticle.excerpt,
+                                authorId = loadedArticle.author.id,
+                                authorUrlToken = loadedArticle.author.urlToken,
+                            ),
+                        )
+                        if (requestId != articleLoadId.value) return@launch
+                        environment.recordOpenEvent(this@ArticleViewModel.article, null)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("ArticleViewModel", "Failed to load content", e)
+            } finally {
+                if (requestId == articleLoadId.value) {
                     if (content.isNotEmpty() || attachment != null) previewContent = ""
                     isLoading = false
                 }
@@ -1115,7 +1124,7 @@ class ArticleViewModel(
             }
     }
 
-    private fun requireExportSourceContent(): DataHolder.Content = exportAttempt.value.content
+    private fun requireExportSourceContent(): DataHolder.Content = exportSourceContent
         ?: throw IllegalStateException("内容未加载完成")
 
     fun convertToMarkdown(): String {

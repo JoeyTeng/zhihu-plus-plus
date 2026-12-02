@@ -29,7 +29,6 @@ import com.github.zly2006.zhihu.data.prepareNavigation
 import com.github.zly2006.zhihu.data.toFeedDisplayItemNavDestinationJson
 import com.github.zly2006.zhihu.navigation.Article
 import com.github.zly2006.zhihu.navigation.ArticleType
-import com.github.zly2006.zhihu.navigation.NavDestination
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -127,9 +126,14 @@ class ArticleViewModelExportTest {
         val release = CompletableDeferred<Unit>()
         val overlapARequested = CompletableDeferred<Unit>()
         val overlapARelease = CompletableDeferred<Unit>()
-        val overlapALoaded = CompletableDeferred<Unit>()
+        val overlapAReturned = CompletableDeferred<Unit>()
         val overlapBRequested = CompletableDeferred<Unit>()
         val overlapBRelease = CompletableDeferred<Unit>()
+        val reverseARequested = CompletableDeferred<Unit>()
+        val reverseARelease = CompletableDeferred<Unit>()
+        val reverseAReturned = CompletableDeferred<Unit>()
+        val reverseBRequested = CompletableDeferred<Unit>()
+        val reverseBRelease = CompletableDeferred<Unit>()
         val fetchCount = AtomicInteger()
         val client = HttpClient(MockEngine { respond("{}") })
         try {
@@ -144,10 +148,6 @@ class ArticleViewModelExportTest {
                 override fun authenticatedCookies() = emptyMap<String, String>()
 
                 override suspend fun handleFetchFailure(tag: String?, error: Exception) = Unit
-
-                override suspend fun postHistoryDestination(destination: NavDestination) {
-                    if (destination is Article && destination.title == "并发 A 标题") overlapALoaded.complete(Unit)
-                }
 
                 override suspend fun fetchJson(url: String, include: String): JsonObject {
                     fun detailResponse(title: String, body: String) = Json
@@ -172,13 +172,27 @@ class ArticleViewModelExportTest {
                         2 -> {
                             overlapARequested.complete(Unit)
                             overlapARelease.await()
-                            detailResponse("并发 A 标题", "<p>并发 A 正文</p>")
+                            detailResponse("并发 A 标题", "<p>并发 A 正文</p>").also {
+                                overlapAReturned.complete(Unit)
+                            }
                         }
 
                         3 -> {
                             overlapBRequested.complete(Unit)
                             overlapBRelease.await()
                             JsonObject(emptyMap())
+                        }
+
+                        4 -> {
+                            reverseARequested.complete(Unit)
+                            reverseARelease.await()
+                            JsonObject(emptyMap()).also { reverseAReturned.complete(Unit) }
+                        }
+
+                        5 -> {
+                            reverseBRequested.complete(Unit)
+                            reverseBRelease.await()
+                            detailResponse("并发 B 标题", "<p>并发 B 正文</p>")
                         }
 
                         else -> JsonObject(emptyMap())
@@ -224,18 +238,36 @@ class ArticleViewModelExportTest {
             model.loadArticle(environment)
             withTimeout(5_000) { overlapBRequested.await() }
             overlapARelease.complete(Unit)
-            withTimeout(5_000) { overlapALoaded.await() }
-            withTimeout(5_000) { while (model.isLoading) delay(10) }
-            assertEquals("并发 A 标题", model.title)
+            withTimeout(5_000) { overlapAReturned.await() }
+            delay(50)
             assertEquals(null, model.structuredJsonExport())
             overlapBRelease.complete(Unit)
             withTimeout(5_000) { while (!model.content.contains("荒原")) delay(10) }
             assertEquals(true, model.content.contains("荒原"))
+            assertEquals("临时视图标题", model.title)
             assertEquals(null, model.structuredJsonExport())
+
+            model.loadArticle(environment)
+            withTimeout(5_000) { reverseARequested.await() }
+            model.loadArticle(environment)
+            withTimeout(5_000) { reverseBRequested.await() }
+            reverseBRelease.complete(Unit)
+            withTimeout(5_000) { while (model.title != "并发 B 标题") delay(10) }
+            assertEquals("<p>并发 B 正文</p>", model.content)
+            reverseARelease.complete(Unit)
+            withTimeout(5_000) { reverseAReturned.await() }
+            delay(50)
+            assertEquals("并发 B 标题", model.title)
+            assertEquals("<p>并发 B 正文</p>", model.content)
+            val latestJson = Json.parseToJsonElement(checkNotNull(model.structuredJsonExport())).jsonObject
+            assertEquals("并发 B 标题", latestJson.getValue("title").jsonPrimitive.content)
+            assertEquals("<p>并发 B 正文</p>", latestJson.getValue("body_html").jsonPrimitive.content)
         } finally {
             release.complete(Unit)
             overlapARelease.complete(Unit)
             overlapBRelease.complete(Unit)
+            reverseARelease.complete(Unit)
+            reverseBRelease.complete(Unit)
             client.close()
             Dispatchers.resetMain()
         }
